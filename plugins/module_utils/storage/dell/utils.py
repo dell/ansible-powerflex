@@ -63,11 +63,31 @@ def get_powerflex_gateway_host_connection(module_params):
             password=module_params['password'],
             timeout=module_params['timeout'])
         conn.initialize()
-        # Ensure Gen1 SDK objects are also loaded so that PFMP 5.x gateways
-        # managing Gen1 (Core 4.5.x) arrays can be managed by Gen1 modules.
-        # This is safe for Gen2 arrays as it only adds additional object types.
+        # Ensure Gen1-only SDK objects (sds, fault_set, acceleration_pool,
+        # replication_consistency_group, replication_pair) are also loaded so
+        # that PFMP 5.x gateways managing Gen1 (Core 4.5.x) arrays can be
+        # managed by the corresponding Gen1 modules.
+        #
+        # add_objects_gen1() re-registers every Gen1 entity, including the ones
+        # that also exist on Gen2 (system, device, protection_domain,
+        # snapshot_policy, storage_pool, volume). On a Gen2 system that would
+        # overwrite the Gen2 bindings set by initialize() and silently
+        # downgrade those entities to the Gen1 REST paths, breaking Gen2
+        # behaviour (e.g. EC volume statistics, storage_pool.get_by_name).
+        # Preserve the Gen2 bindings for those overlapping entities.
         if hasattr(conn, 'add_objects_gen1'):
+            overlapping_entities = ('system', 'device', 'protection_domain',
+                                    'snapshot_policy', 'storage_pool', 'volume')
+            preserved = {}
+            for attr in overlapping_entities:
+                try:
+                    preserved[attr] = getattr(conn, attr)
+                except AttributeError:
+                    continue
             conn.add_objects_gen1()
+            for attr, obj in preserved.items():
+                if type(obj).__module__.startswith('PyPowerFlex.objects.gen2'):
+                    setattr(conn, attr, obj)
         return conn
 
 
