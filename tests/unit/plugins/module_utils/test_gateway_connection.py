@@ -20,6 +20,11 @@ statistics fail with "must be a hexadecimal number" / "GenType EC not
 supported"). The fix must preserve the Gen2 bindings for the overlapping
 entities while still loading the Gen1-only ones, and must not disturb a genuine
 Gen1 connection.
+
+These tests are self-contained: they do not import the PyPowerFlex SDK (which is
+not installed in the ansible-test units environment). The code under test only
+inspects ``type(obj).__module__`` to decide which bindings to preserve, so the
+fakes below carry the real SDK module paths on their types and nothing more.
 """
 
 from __future__ import absolute_import, division, print_function
@@ -30,15 +35,13 @@ import importlib.util
 
 from unittest.mock import patch
 
-import pytest
-
 # Import the shared utils module only to locate its source file. We deliberately
 # do NOT call through this reference: other unit-test modules import
 # tests/.../libraries/initial_mock.py, which replaces
 # utils.get_powerflex_gateway_host_connection and utils.PowerFlexClient with
-# MagicMock() on the shared module object for the whole pytest session. To stay
-# hermetic regardless of collection order we load a private, un-mocked copy of
-# the module below.
+# MagicMock() on the shared module object for the whole pytest session. Loading a
+# private, un-mocked copy keeps these tests hermetic regardless of collection
+# order, and lets us force HAS_POWERFLEX_SDK on even when the SDK is absent.
 from ansible_collections.dellemc.powerflex.plugins.module_utils.storage.dell \
     import utils as _shared_utils
 
@@ -53,15 +56,6 @@ def _load_fresh_utils():
     return module
 
 
-utils = _load_fresh_utils()
-
-pytestmark = pytest.mark.skipif(
-    not utils.HAS_POWERFLEX_SDK,
-    reason="PyPowerFlex SDK is required for these tests",
-)
-
-from PyPowerFlex.objects import gen1, gen2  # noqa: E402
-
 OVERLAPPING = (
     "system", "device", "protection_domain",
     "snapshot_policy", "storage_pool", "volume",
@@ -72,20 +66,32 @@ GEN1_ONLY = (
 )
 
 
-def _instance(cls):
-    """Build a bare instance of an SDK entity class without running its
-    constructor (the constructors need a live client); only the type's module
-    path matters to the code under test."""
-    return cls.__new__(cls)
+def _entity(module_name):
+    """Build a fake SDK entity whose type reports the given dotted module path.
+
+    The fix keys off ``type(obj).__module__.startswith('PyPowerFlex.objects.gen2')``,
+    so faithfully reproducing that attribute is all that is required — no real
+    PyPowerFlex import."""
+    entity_type = type("Entity", (), {})
+    entity_type.__module__ = module_name
+    return entity_type()
+
+
+def _gen2(entity):
+    return _entity("PyPowerFlex.objects.gen2.%s" % entity)
+
+
+def _gen1(entity):
+    return _entity("PyPowerFlex.objects.gen1.%s" % entity)
 
 
 class _FakeClient:
-    """Minimal stand-in for PyPowerFlex.PowerFlexClient that reproduces the
-    real initialize()/add_objects_gen1() binding behaviour."""
+    """Stand-in for PyPowerFlex.PowerFlexClient reproducing the real
+    initialize()/add_objects_gen1() binding behaviour. ``overlapping_source``
+    selects whether initialize() installs Gen2 or Gen1 bindings for the
+    overlapping entities (i.e. a Gen2 vs a Gen1 array)."""
 
-    # entities installed by initialize() for the overlapping six; parametrised
-    # per test to model a Gen2 vs a Gen1 array.
-    overlapping_source = gen2
+    overlapping_source = _gen2
 
     def __init__(self, **kwargs):
         self.init_called = False
@@ -93,38 +99,26 @@ class _FakeClient:
 
     def initialize(self):
         self.init_called = True
-        src = type(self).overlapping_source
-        self.system = _instance(src.System)
-        self.device = _instance(src.Device)
-        self.protection_domain = _instance(src.ProtectionDomain)
-        self.snapshot_policy = _instance(src.SnapshotPolicy)
-        self.storage_pool = _instance(src.StoragePool)
-        self.volume = _instance(src.Volume)
+        make = type(self).overlapping_source
+        for attr in OVERLAPPING:
+            setattr(self, attr, make(attr))
 
     def add_objects_gen1(self):
         self.add_gen1_called = True
         # Re-registers *every* Gen1 entity, overwriting the overlapping six.
-        self.system = _instance(gen1.System)
-        self.device = _instance(gen1.Device)
-        self.protection_domain = _instance(gen1.ProtectionDomain)
-        self.snapshot_policy = _instance(gen1.SnapshotPolicy)
-        self.storage_pool = _instance(gen1.StoragePool)
-        self.volume = _instance(gen1.Volume)
+        for attr in OVERLAPPING:
+            setattr(self, attr, _gen1(attr))
         # Plus the Gen1-only entities that only this call provides.
-        self.sds = _instance(gen1.Sds)
-        self.fault_set = _instance(gen1.FaultSet)
-        self.acceleration_pool = _instance(gen1.AccelerationPool)
-        self.replication_consistency_group = _instance(
-            gen1.ReplicationConsistencyGroup)
-        self.replication_pair = _instance(gen1.ReplicationPair)
+        for attr in GEN1_ONLY:
+            setattr(self, attr, _gen1(attr))
 
 
 class _Gen2Client(_FakeClient):
-    overlapping_source = gen2
+    overlapping_source = staticmethod(_gen2)
 
 
 class _Gen1Client(_FakeClient):
-    overlapping_source = gen1
+    overlapping_source = staticmethod(_gen1)
 
 
 MODULE_PARAMS = {
@@ -138,7 +132,9 @@ MODULE_PARAMS = {
 
 
 def _connect(client_cls):
-    with patch.object(utils, "PowerFlexClient", client_cls):
+    utils = _load_fresh_utils()
+    with patch.object(utils, "HAS_POWERFLEX_SDK", True), \
+            patch.object(utils, "PowerFlexClient", client_cls, create=True):
         return utils.get_powerflex_gateway_host_connection(dict(MODULE_PARAMS))
 
 
