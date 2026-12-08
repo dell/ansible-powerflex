@@ -50,6 +50,26 @@ def get_powerflex_gateway_host_parameters():
     )
 
 
+GEN1_GEN2_OVERLAPPING_ENTITIES = ('system', 'device', 'protection_domain',
+                                  'snapshot_policy', 'storage_pool', 'volume')
+
+
+def _add_gen1_objects_preserving_gen2(conn):
+    """Load Gen1 SDK objects without downgrading existing Gen2 bindings"""
+
+    if not hasattr(conn, 'add_objects_gen1'):
+        return
+    preserved = {
+        attr: getattr(conn, attr)
+        for attr in GEN1_GEN2_OVERLAPPING_ENTITIES
+        if hasattr(conn, attr)
+    }
+    conn.add_objects_gen1()
+    for attr, obj in preserved.items():
+        if type(obj).__module__.startswith('PyPowerFlex.objects.gen2'):
+            setattr(conn, attr, obj)
+
+
 def get_powerflex_gateway_host_connection(module_params):
     """Establishes connection with PowerFlex storage system"""
 
@@ -75,19 +95,7 @@ def get_powerflex_gateway_host_connection(module_params):
         # downgrade those entities to the Gen1 REST paths, breaking Gen2
         # behaviour (e.g. EC volume statistics, storage_pool.get_by_name).
         # Preserve the Gen2 bindings for those overlapping entities.
-        if hasattr(conn, 'add_objects_gen1'):
-            overlapping_entities = ('system', 'device', 'protection_domain',
-                                    'snapshot_policy', 'storage_pool', 'volume')
-            preserved = {}
-            for attr in overlapping_entities:
-                try:
-                    preserved[attr] = getattr(conn, attr)
-                except AttributeError:
-                    continue
-            conn.add_objects_gen1()
-            for attr, obj in preserved.items():
-                if type(obj).__module__.startswith('PyPowerFlex.objects.gen2'):
-                    setattr(conn, attr, obj)
+        _add_gen1_objects_preserving_gen2(conn)
         return conn
 
 

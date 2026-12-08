@@ -175,3 +175,44 @@ def test_gen1_array_is_not_forced_to_gen2():
         )
     for attr in GEN1_ONLY:
         assert hasattr(conn, attr)
+
+
+class _LegacyClient(_FakeClient):
+    """Older SDK client that has no add_objects_gen1() method."""
+
+    def __getattribute__(self, name):
+        if name == "add_objects_gen1":
+            raise AttributeError(name)
+        return object.__getattribute__(self, name)
+
+
+class _PartialGen2Client(_Gen2Client):
+    """Gen2 client whose initialize() does not bind every overlapping entity."""
+
+    def initialize(self):
+        super().initialize()
+        del self.volume
+
+
+def test_characterize_connection_returns_none_without_sdk():
+    utils = _load_fresh_utils()
+    with patch.object(utils, "HAS_POWERFLEX_SDK", False):
+        assert utils.get_powerflex_gateway_host_connection(
+            dict(MODULE_PARAMS)) is None
+
+
+def test_characterize_connection_skips_gen1_load_when_unsupported():
+    conn = _connect(_LegacyClient)
+
+    assert conn.init_called and not conn.add_gen1_called
+    for attr in GEN1_ONLY:
+        assert not hasattr(conn, attr)
+
+
+def test_characterize_connection_ignores_unbound_overlapping_entity():
+    conn = _connect(_PartialGen2Client)
+
+    assert type(conn.volume).__module__.startswith("PyPowerFlex.objects.gen1")
+    for attr in OVERLAPPING[:-1]:
+        assert type(getattr(conn, attr)).__module__.startswith(
+            "PyPowerFlex.objects.gen2")
