@@ -6,7 +6,7 @@ This is the Ansible Galaxy collection for Dell PowerFlex (VxFlex OS) software-de
 
 - **Language:** Python
 - **Collection namespace:** `dellemc.powerflex`
-- **SDK:** `PyPowerFlex` v2.0.0
+- **SDK:** `PyPowerFlex` v2.0.1
 - **License:** GNU General Public License v3.0
 
 ## Architecture
