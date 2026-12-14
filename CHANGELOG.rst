@@ -1,3 +1,5 @@
+.. Copyright (C) 2022-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+
 ===============================
 Dellemc.PowerFlex Change Logs
 ===============================
