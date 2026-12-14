@@ -1,3 +1,4 @@
+# Copyright (c) Dell Inc. or its subsidiaries. All Rights Reserved.
 # Copyright: (c) 2024-2026, Dell Technologies
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
@@ -50,6 +51,26 @@ def get_powerflex_gateway_host_parameters():
     )
 
 
+GEN1_GEN2_OVERLAPPING_ENTITIES = ('system', 'device', 'protection_domain',
+                                  'snapshot_policy', 'storage_pool', 'volume')
+
+
+def _add_gen1_objects_preserving_gen2(conn):
+    """Load Gen1 SDK objects without downgrading existing Gen2 bindings"""
+
+    if not hasattr(conn, 'add_objects_gen1'):
+        return
+    preserved = {
+        attr: getattr(conn, attr)
+        for attr in GEN1_GEN2_OVERLAPPING_ENTITIES
+        if hasattr(conn, attr)
+    }
+    conn.add_objects_gen1()
+    for attr, obj in preserved.items():
+        if type(obj).__module__.startswith('PyPowerFlex.objects.gen2'):
+            setattr(conn, attr, obj)
+
+
 def get_powerflex_gateway_host_connection(module_params):
     """Establishes connection with PowerFlex storage system"""
 
@@ -63,11 +84,19 @@ def get_powerflex_gateway_host_connection(module_params):
             password=module_params['password'],
             timeout=module_params['timeout'])
         conn.initialize()
-        # Ensure Gen1 SDK objects are also loaded so that PFMP 5.x gateways
-        # managing Gen1 (Core 4.5.x) arrays can be managed by Gen1 modules.
-        # This is safe for Gen2 arrays as it only adds additional object types.
-        if hasattr(conn, 'add_objects_gen1'):
-            conn.add_objects_gen1()
+        # Ensure Gen1-only SDK objects (sds, fault_set, acceleration_pool,
+        # replication_consistency_group, replication_pair) are also loaded so
+        # that PFMP 5.x gateways managing Gen1 (Core 4.5.x) arrays can be
+        # managed by the corresponding Gen1 modules.
+        #
+        # add_objects_gen1() re-registers every Gen1 entity, including the ones
+        # that also exist on Gen2 (system, device, protection_domain,
+        # snapshot_policy, storage_pool, volume). On a Gen2 system that would
+        # overwrite the Gen2 bindings set by initialize() and silently
+        # downgrade those entities to the Gen1 REST paths, breaking Gen2
+        # behaviour (e.g. EC volume statistics, storage_pool.get_by_name).
+        # Preserve the Gen2 bindings for those overlapping entities.
+        _add_gen1_objects_preserving_gen2(conn)
         return conn
 
 

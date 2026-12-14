@@ -1,8 +1,28 @@
+.. Copyright (C) 2022-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+
 ===============================
 Dellemc.PowerFlex Change Logs
 ===============================
 
 .. contents:: Topics
+
+v3.2.1
+======
+
+Release Summary
+---------------
+
+This release fixes the PowerFlex Gen2 SDK object bindings used by the v2 modules and includes dependency security updates.
+
+Security Fixes
+--------------
+
+- Added minimum versions of the urllib3 (2.8.0) and certifi (2026.10.23) Python dependencies to address vulnerabilities reported by dependency scanning.
+
+Bugfixes
+--------
+
+- module_utils - Loading the Gen1 SDK objects for cross-generation support no longer overwrites the Gen2 object bindings (``system``, ``device``, ``protection_domain``, ``snapshot_policy``, ``storage_pool``, ``volume``) on PowerFlex Gen2 (Core 5.x) arrays. This fixes Gen2 module failures such as ``volume_v2`` statistics on EC volumes and ``storagepool_v2``, ``protection_domain_v2``, ``device_v2``, ``snapshot_v2`` and ``thin_clone`` operations (https://github.com/dell/ansible-powerflex/issues/124).
 
 v3.2.0
 ======
@@ -293,7 +313,7 @@ v1.2.0
 Minor Changes
 -------------
 
-- Names of previously released modules have been changed from dellemc_powerflex_\<module name> to \<module name>.
+- Names of previously released modules have been changed from ``dellemc_powerflex_<module name>`` to ``<module name>``.
 
 New Modules
 -----------
