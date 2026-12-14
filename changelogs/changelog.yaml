@@ -41,7 +41,7 @@ releases:
   1.2.0:
     changes:
       minor_changes:
-        - Names of previously released modules have been changed from dellemc_powerflex_\<module name> to \<module name>.
+        - Names of previously released modules have been changed from ``dellemc_powerflex_<module name>`` to ``<module name>``.
     modules:
       - description: Manage Protection Domain on Dell PowerFlex
         name: protection_domain

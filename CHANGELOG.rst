@@ -311,7 +311,7 @@ v1.2.0
 Minor Changes
 -------------
 
-- Names of previously released modules have been changed from dellemc_powerflex_\<module name> to \<module name>.
+- Names of previously released modules have been changed from ``dellemc_powerflex_<module name>`` to ``<module name>``.
 
 New Modules
 -----------
